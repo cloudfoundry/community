@@ -3,7 +3,7 @@
 - Name: Deprecate the Warden & VirtualBox CPIs
 - Start Date: 2026-11-12
 - Author(s): @mkocher
-- Status: Draft
+- Status: Accepted
 - RFC Pull Request: [community#1702](https://github.com/cloudfoundry/community/pull/1702)
 - Affected Component(s): bosh-warden-cpi-release, bosh-virtualbox-cpi-release, bosh-deployment, bosh-io-web
 

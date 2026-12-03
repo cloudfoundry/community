@@ -3,8 +3,8 @@
 - Name: Define Criteria and Process to Deprecate Inactive Accepted RFCs
 - Start Date: 2026-11-13
 - Author(s): @beyhan
-- Status: Draft <!-- Acceptable values: Draft, Approved, On Hold, Superseded -->
-- RFC Pull Request: (fill in with PR link after you submit it)
+- Status: Accepted <!-- Acceptable values: Draft, Approved, On Hold, Superseded -->
+- RFC Pull Request: [community#1703](https://github.com/cloudfoundry/community/pull/1703)
 - Related RFCs:
 - Affected Component(s): Cloud Foundry Community RFC Process
 
