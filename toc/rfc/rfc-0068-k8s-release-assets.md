@@ -3,8 +3,8 @@
 - Name: Collaboration and Ownership of Kubernetes Release Assets
 - Start Date: 2026-09-14
 - Author(s): @beyhan, @c0d1ngm0nk3y, @loewenstein-sap, @modulo11, @mvach, @nicolasbender, @pbusko
-- Status: Draft <!-- Acceptable values: Draft, Approved, On Hold, Superseded -->
-- RFC Pull Request: https://github.com/cloudfoundry/community/pull/1630
+- Status: Accepted <!-- Acceptable values: Draft, Approved, On Hold, Superseded -->
+- RFC Pull Request: [community#1630](https://github.com/cloudfoundry/community/pull/1630) 
 - Related RFCs: [RFC-0049 CF on KinD](rfc-0049-cf-on-kind.md)
 - Affected Component(s): App Runtime Interfaces, App Runtime Platform, Foundational Infrastructure, App Runtime Deployments (see the appendix for the per-component list)
 
