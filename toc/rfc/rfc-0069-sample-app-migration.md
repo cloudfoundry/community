@@ -3,7 +3,7 @@
 - Name: Sample Application Migration and Portfolio Consolidation
 - Start Date: 2026-10-09
 - Author(s): @benjaminguttmann-avtq
-- Status: Draft
+- Status: Accepted
 - RFC Pull Request: [community#1657](https://github.com/cloudfoundry/community/pull/1657)
 - Related RFCs:
 - Approving Working Groups: Buildpacks and Stacks; Docs
