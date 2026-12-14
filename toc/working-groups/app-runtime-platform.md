@@ -146,6 +146,10 @@ areas:
     github: tcdowney
   - name: Alexander Lais
     github: peanball
+  - name: Konstantin Lapkov
+    github: klapkov
+  - name: Plamen Bardarov
+    github: plamen-bardarov
   repositories:
   - cloudfoundry/commandrunner
   - cloudfoundry/dontpanic
