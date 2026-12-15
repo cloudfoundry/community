@@ -1766,6 +1766,12 @@ orgs:
         description: Policy Agent implementation for Kubernetes
         has_projects: false
         has_wiki: false
+      k8s-route-registration:
+        allow_merge_commit: false
+        default_branch: main
+        description: Route registration implementation for Kubernetes
+        has_projects: false
+        has_wiki: false
       k8s-deployment:
         allow_merge_commit: false
         default_branch: main

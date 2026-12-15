@@ -108,6 +108,7 @@ areas:
   repositories:
   - cloudfoundry/k8s-garden-client
   - cloudfoundry/k8s-policy-agent
+  - cloudfoundry/k8s-route-registration
   - cloudfoundry/k8s-deployment
   - cloudfoundry/cf-k8s-releases
 ```
