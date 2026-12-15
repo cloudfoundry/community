@@ -48,14 +48,14 @@ The job `spec` gains two fields:
 ```yaml
 # jobs/cloud_controller_ng/spec
 name: cloud_controller_ng
-spec_version: "2.0"
-supervisor: bpm # the default for spec_version >= 2; may be omitted
+schema_version: "2.0"
+supervisor: bpm # the default for schema_version >= 2; may be omitted
 templates:
   bpm.yml.erb: config/bpm.yml
   cloud_controller_ng.yml.erb: config/cloud_controller_ng.yml
 ```
 
-**`spec_version`** declares which job spec format the job uses. A spec without it is version 1, today's format, and behaves exactly as today. Future minor versions can add features; BOSH components reject a job whose spec version is newer than they understand, rather than silently ignoring what they don't support.
+**`schema_version`** declares which job spec format the job uses. A spec without it is version 1, today's format, and behaves exactly as today. Future minor versions can add features; BOSH components reject a job whose schema version is newer than they understand, rather than silently ignoring what they don't support.
 
 **`supervisor`** declares how the job's processes are run:
 
@@ -130,7 +130,7 @@ Today every job on a VM starts at once, and jobs that need another job cope by c
 ```yaml
 # jobs/director/spec
 name: director
-spec_version: "2.0"
+schema_version: "2.0"
 starts_after:
   - bosh-dns
   - postgres
@@ -164,7 +164,7 @@ Hooks already run on every deploy, so they are expected to be idempotent; this R
 
 ### What Is Not In Scope
 
-**Raw systemd unit templates**: This RFC does not let release authors write systemd units directly. Jobs always run through BPM, which leads to more secure BOSH releases and avoids exposing the entire supervisor surface to release authors. A future spec version could add this if a real need arises.
+**Raw systemd unit templates**: This RFC does not let release authors write systemd units directly. Jobs always run through BPM, which leads to more secure BOSH releases and avoids exposing the entire supervisor surface to release authors. A future schema version could add this if a real need arises.
 
 **Older stemcell lines**: The systemd path targets the Resolute stemcell first. Supporting older stemcell lines is optional later work.
 
@@ -178,7 +178,7 @@ Monit is deprecated when the systemd path reaches GA and removed in a later majo
 
 For an existing BPM-managed job:
 
-1. Add `spec_version: "2.0"` to the job spec. `supervisor: bpm` is the default for version 2 specs, so it doesn't need to be added. Mark errands and utility jobs `supervisor: none`.
+1. Add `schema_version: "2.0"` to the job spec. `supervisor: bpm` is the default for version 2 specs, so it doesn't need to be added. Mark errands and utility jobs `supervisor: none`.
 2. Make sure `pre-start` and `post-start` scripts are safe to run on reboot.
 3. Replace monit-based health checks with health-check processes using `restarts_on_exit`.
 4. Replace calls to `monit` in BBR and other scripts with `bosh-job-ctl`. Scripts can switch before the job migrates on platforms that ship `bosh-job-ctl`; releases that also support older platforms should fall back to `monit` when it isn't present.
