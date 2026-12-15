@@ -242,8 +242,6 @@ areas:
   - name: Serdar Özer
     github: serdarozerr
   reviewers:
-  - name: Al Berez
-    github: a-b
   - name: Evan Farrar
     github: evanfarrar
   - name: Shwetha Gururaj
