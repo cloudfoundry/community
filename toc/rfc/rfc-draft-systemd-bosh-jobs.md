@@ -1,5 +1,7 @@
 # Meta
+
 [meta]: #meta
+
 - Name: Support BOSH Jobs Managed by systemd Without Monit
 - Start Date: 2026-11-13
 - Author(s): @mkocher
@@ -8,10 +10,9 @@
 - Related RFCs: (none)
 - Affected Component(s): bosh-agent, bosh (director), bosh-cli, bpm-release, bosh-linux-stemcell-builder
 
-
 ## Summary
 
-Add a first-class way for BOSH jobs to be supervised by systemd instead of monit. Release authors opt a job in by moving its job spec to version 2, where BPM is the default supervisor; process definitions stay in the job's existing `bpm.yml`. The BOSH agent generates the systemd configuration, and BPM continues to provide process isolation. Monit-managed and systemd-managed jobs coexist on the same VM, so releases can migrate one job at a time. Monit is deprecated when this reaches GA and removed in a later major stemcell line.
+Add a first-class way for BOSH jobs to be supervised by systemd instead of monit. Release authors opt a job in by moving its job spec to version 2, where BPM is the default supervisor; process definitions stay in the job's existing `bpm.yml`. The BOSH agent generates the systemd configuration, and BPM continues to provide process isolation. Monit-managed and systemd-managed jobs coexist on the same VM, so releases can migrate one job at a time. Jobs can also declare readiness checks and start ordering, and scripts get a supervisor-neutral way to stop and start jobs. Monit is deprecated when this reaches GA and removed in a later major stemcell line.
 
 ## Problem
 
@@ -25,6 +26,7 @@ The BOSH agent itself moved to systemd (replacing runit) when the Noble stemcell
 
 **3. For jobs that already use BPM, the monit file is pure boilerplate.**
 The vast majority of CF BOSH jobs use BPM for process isolation. Their monit files are identical copies of the same template:
+
 ```
 check process <name>
   with pidfile /var/vcap/sys/run/bpm/<name>/<name>.pid
@@ -47,7 +49,7 @@ The job `spec` gains two fields:
 # jobs/cloud_controller_ng/spec
 name: cloud_controller_ng
 spec_version: "2.0"
-supervisor: bpm        # the default for spec_version >= 2; may be omitted
+supervisor: bpm # the default for spec_version >= 2; may be omitted
 templates:
   bpm.yml.erb: config/bpm.yml
   cloud_controller_ng.yml.erb: config/cloud_controller_ng.yml
@@ -57,11 +59,11 @@ templates:
 
 **`supervisor`** declares how the job's processes are run:
 
-| Value | Meaning |
-| --- | --- |
-| `monit` | Today's behavior, and the default for version 1 specs. |
-| `bpm` | The processes in `bpm.yml` are supervised by BOSH through BPM, without monit. The default for version 2 specs. |
-| `none` | The job has nothing to supervise, such as errands and utility jobs. |
+| Value   | Meaning                                                                                                        |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| `monit` | Today's behavior, and the default for version 1 specs.                                                         |
+| `bpm`   | The processes in `bpm.yml` are supervised by BOSH through BPM, without monit. The default for version 2 specs. |
+| `none`  | The job has nothing to supervise, such as errands and utility jobs.                                            |
 
 systemd is an implementation detail and is not part of the job spec.
 
@@ -88,12 +90,12 @@ Monit supports restarting a service when a health check fails. Rather than build
 ```yaml
 # config/bpm.yml
 processes:
-- name: cloud_controller_ng
-  executable: /var/vcap/packages/cloud_controller_ng/bin/cloud_controller_ng
-- name: cc_healthchecker
-  executable: /var/vcap/packages/cc_healthchecker/bin/healthchecker
-  restarts_on_exit:
-  - cloud_controller_ng
+  - name: cloud_controller_ng
+    executable: /var/vcap/packages/cloud_controller_ng/bin/cloud_controller_ng
+  - name: cc_healthchecker
+    executable: /var/vcap/packages/cc_healthchecker/bin/healthchecker
+    restarts_on_exit:
+      - cloud_controller_ng
 ```
 
 When `cc_healthchecker` exits, `cloud_controller_ng` is restarted. This design:
@@ -104,6 +106,49 @@ When `cc_healthchecker` exits, `cloud_controller_ng` is restarted. This design:
 
 Restarts triggered this way don't happen while BOSH is intentionally stopping the job, and are rate-limited so a failing health check can't restart the main process in a tight loop.
 
+### Readiness
+
+Any process in `bpm.yml` can declare a `ready_check`, a command that exits 0 once the process is ready to serve:
+
+```yaml
+# config/bpm.yml
+processes:
+  - name: bosh-dns
+    executable: /var/vcap/packages/bosh-dns/bin/bosh-dns
+    args:
+      - --config
+      - /var/vcap/jobs/bosh-dns/config/config.json
+    ready_check: /var/vcap/jobs/bosh-dns/bin/wait
+```
+
+BPM runs the check inside the process's container after starting it, repeating it until it succeeds or times out, in which case the process is reported as failing. It runs only at startup; ongoing health checking is left to health-check processes. Without a `ready_check`, a process is ready once it has started. A job is reported as running only when all of its processes are ready, so deploys and `post-start` wait for readiness.
+
+### Start Ordering
+
+Today every job on a VM starts at once, and jobs that need another job cope by crashing and being restarted until it's available, or with workarounds such as starting bosh-dns from another job's `pre-start`. A job spec can instead list jobs on the same instance that must be ready before it starts:
+
+```yaml
+# jobs/director/spec
+name: director
+spec_version: "2.0"
+starts_after:
+  - bosh-dns
+  - postgres
+```
+
+Listed jobs that aren't on the instance, or that are still supervised by monit, are ignored. If a listed job doesn't become ready, the jobs that depend on it don't start. Cycles are rejected at deploy time, and jobs stop in reverse order. Ordering applies during both deploys and reboots; ordering between instances remains the Director's job.
+
+### Scripts That Call Monit
+
+Some job scripts stop and start their job's processes by calling `monit`, most commonly BBR lock and unlock scripts, as the BBR exemplar release recommends. The agent provides a replacement that works for both monit and BPM jobs, so scripts can switch before the job migrates:
+
+```
+/var/vcap/bosh/bin/bosh-job-ctl stop <job>
+/var/vcap/bosh/bin/bosh-job-ctl start <job>
+```
+
+`stop` gracefully stops all of the job's processes and keeps them stopped until `start`. Both return once the change has taken effect. This state survives an agent restart but not a reboot. Any Director start or stop overrides it, and `start` fails on an instance stopped through the Director.
+
 ### Lifecycle Hooks on VM Reboot
 
 Today, `pre-start` and `post-start` only run during Director-orchestrated deployments. When a VM reboots without Director involvement, monit immediately starts all jobs, and neither hook runs. This is a long-standing gap in BOSH semantics.
@@ -111,9 +156,9 @@ Today, `pre-start` and `post-start` only run during Director-orchestrated deploy
 During deploys nothing changes: the Director continues to tell the agent when to run each hook, as it does today. The new behavior is limited to reboots. For jobs with a version 2 spec, the agent runs both hooks on its own when the VM reboots, with the same ordering guarantees as a deploy:
 
 1. All `pre-start` scripts finish before any job starts.
-2. All jobs are running before any `post-start` script begins.
+2. All jobs are running and ready before any `post-start` script begins.
 
-As in a deploy, if a `pre-start` fails, the jobs are not started, and the failure is reported through the Health Monitor. Hooks are not rerun when only the agent restarts, and jobs that were deliberately stopped stay stopped.
+As in a deploy, if a `pre-start` fails, the jobs are not started, and the failure is reported through the Health Monitor. Hooks are not rerun when only the agent restarts, and jobs stopped through the Director stay stopped.
 
 Hooks already run on every deploy, so they are expected to be idempotent; this RFC makes that expectation explicit for reboots too. Jobs with a version 1 spec keep today's reboot behavior.
 
@@ -136,15 +181,16 @@ For an existing BPM-managed job:
 1. Add `spec_version: "2.0"` to the job spec. `supervisor: bpm` is the default for version 2 specs, so it doesn't need to be added. Mark errands and utility jobs `supervisor: none`.
 2. Make sure `pre-start` and `post-start` scripts are safe to run on reboot.
 3. Replace monit-based health checks with health-check processes using `restarts_on_exit`.
-4. Cut a new release.
+4. Replace calls to `monit` in BBR and other scripts with `bosh-job-ctl`. Scripts can switch before the job migrates on platforms that ship `bosh-job-ctl`; releases that also support older platforms should fall back to `monit` when it isn't present.
+5. Cut a new release.
 
 Keep the monit file while the release must support older platforms, and remove it once it doesn't.
 
 ## Workstreams
 
-- **bosh-agent**: generate and manage systemd services alongside monit, run lifecycle hooks on reboot, and support `restarts_on_exit`.
-- **bpm-release**: make `bpm run` suitable for supervision by systemd.
-- **bosh (Director)**: understand the new job spec fields, accept jobs without monit files, and pass the supervisor choice to the agent.
+- **bosh-agent**: generate and manage systemd services alongside monit, run lifecycle hooks on reboot, support `restarts_on_exit`, start jobs in `starts_after` order, and provide `bosh-job-ctl` for both monit and BPM jobs.
+- **bpm-release**: make `bpm run` suitable for supervision by systemd, and run `ready_check` commands non-interactively inside the process's container (today BPM can only open an interactive shell there).
+- **bosh (Director)**: understand the new job spec fields, reject `starts_after` cycles, accept jobs without monit files, and pass the supervisor choice to the agent.
 - **bosh-cli**: the same job spec support for `create-release` and `create-env`.
 - **bosh-linux-stemcell-builder**: ship what the systemd path needs in the Resolute stemcell.
 - **Release authors**: migrate jobs as described above, when ready.
