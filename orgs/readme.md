@@ -57,6 +57,13 @@ branch-protection:
           include: [ "^<default branch>$", "^v[0-9]*$"]  # note the surrounding ^...$ to avoid matching branches containing 'main' or 'v'
 ```
 
+#### JuiceFS release GitHub App
+
+See [Set up the JuiceFS release GitHub App](juicefs-release-app.md) for app
+registration, installation, workflow credentials, and verification. The org
+management workflow applies the app's `main` branch exception after Prow, which
+does not support GitHub Apps in its PR bypass configuration.
+
 #### Deploy Keys (opt-in)
 
 Repositories that require direct pushes via SSH deploy keys (e.g. automated releases that bypass PRs) can list them under `config.deploy_keys.repositories` in the working group charter yaml:
