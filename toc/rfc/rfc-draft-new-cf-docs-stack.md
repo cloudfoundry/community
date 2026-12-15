@@ -10,7 +10,7 @@
 
 ## Summary
 
-This RFC proposes migrating the Cloud Foundry documentation (CF, UAA API) from the current Ruby/ERB HTML build system to a Markdown-first toolchain hosted on GitHub Pages. The goals are to lower the contribution barrier, re-enable full-text search, cut hosting costs, and give the community full ownership of the documentation pipeline. Two exploratory proofs of concept support discussion and alignment during RFC review (see [Proof of Concept for RFC Review](#proof-of-concept-for-rfc-review)).
+This RFC proposes migrating the Cloud Foundry documentation (CF, UAA API, CredHub API) from the current Ruby/ERB HTML build system to a Markdown-first toolchain hosted on GitHub Pages. The goals are to lower the contribution barrier, re-enable full-text search, cut hosting costs, and give the community full ownership of the documentation pipeline. Two exploratory proofs of concept support discussion and alignment during RFC review (see [Proof of Concept for RFC Review](#proof-of-concept-for-rfc-review)). The CF API references (`v2-apidocs.cloudfoundry.org` and `v3-apidocs.cloudfoundry.org`) are out of scope: they are component-level documentation that stays with the team that builds them, and the new site links to them.
 
 ## Problem
 
@@ -27,9 +27,9 @@ The current CF documentation system has accumulated several issues:
 
 ## Proposal
 
-### 1. Migrate to Markdown and Docusaurus
+### 1. Migrate to Markdown and Docusaurus (or equivalent)
 
-The CF documentation SHOULD be rewritten in plain Markdown and managed by **Docusaurus** (current major version, v3 or newer — maintained by Meta, MIT-licensed, widely adopted in the CNCF ecosystem). Phase 2 validates this choice (see [Phase 2](#phase-2-initial-implementation)). Docusaurus uses MDX for templating and reusable components, replacing the ERB templating.
+The CF documentation SHOULD be rewritten in plain Markdown and managed by **Docusaurus (or equivalent)**. Docusaurus is the recommended tool (current major version, v3 or newer — maintained by Meta, MIT-licensed, widely adopted in the CNCF ecosystem). Phase 2 validates this choice (see [Phases](#phases)). If Docusaurus cannot meet a requirement, the implementation team MAY propose an alternative for the TOC and the Docs WG to decide. Docusaurus uses MDX for templating and reusable components, replacing the ERB templating.
 
 Docusaurus provides the capabilities the new stack requires:
 
@@ -49,7 +49,7 @@ The migration SHOULD use a phased approach (see [Phases](#phases)).
 
 The documentation site MUST be deployed to GitHub Pages under the `cloudfoundry` GitHub organization:
 
-- **Zero hosting cost** for a static site within GitHub's free tier.
+- **No hosting cost expected:** GitHub Pages is available for public repositories, and search can run from static files on the site or use Algolia's free DocSearch program.
 - **Full community visibility:** deployment is driven by a GitHub Actions workflow in a public repository.
 - **Access model mirrors existing patterns:** repository access SHOULD follow the GitHub Teams pattern established for Concourse and other CF org repos (see RFC-0014), removing any dependency on CFF staff. Docs WG approvers and leads SHOULD be able to trigger publishing of approved content.
 
@@ -72,27 +72,14 @@ Docs-related content in other repositories is migrated into this repository duri
 
 Contributors SHOULD be able to navigate between code repositories and their corresponding documentation sources.
 
-#### Ownership and Notifications
+#### Ownership and Review
 
-Documentation is already a cross-Working-Group effort today, and the new repository MUST preserve that while making ownership clearer. Two properties MUST hold:
-
-- **The Docs WG approves every merge.** Approval authority for merging into the docs repository rests with the Docs WG, regardless of which area a change touches.
-- **The owning Working Group is notified for its area.** When a change touches a given area, the responsible WG is automatically informed and MAY review, but this is awareness and optional review — never a merge gate.
-
-The exact mechanism is an implementation detail to be settled by the Docs WG, as long as it satisfies the two properties above. Area-to-WG ownership and the corresponding GitHub teams are defined in Phase 1 and SHOULD track WG membership in the community repo.
-
-#### Review Process
-
-1. A contributor opens a PR against the docs repository.
-2. The owning WG is notified (see [Ownership and Notifications](#ownership-and-notifications)).
-3. The Docs WG reviews and approves the PR, using a shared documentation style and structure guide that it maintains.
-4. Merging into the main branch triggers build and deployment to GitHub Pages.
+The Docs WG approves every merge into the docs repository. The Working Group that owns an area is notified of changes to it and MAY review them, but its review is not required to merge. The Docs WG defines the review process and how notifications work.
 
 #### Automation
 
 - Automated checks for document structure and broken links MUST run on every PR and pass before merge. Approvers SHOULD also be able to trigger these checks on demand.
 - Spell-checking is planned as a follow-up, using a shared dictionary for CF and technical terms maintained by the Docs WG.
-- Draft PRs are encouraged for early-stage work to enable async feedback.
 
 ### 4. Documentation Versioning
 
@@ -106,41 +93,12 @@ Initial implementation MUST validate the most complex existing pages and report 
 
 ### Phases
 
-#### Phase 1: Discovery and Stakeholder Alignment (Prerequisite)
+- **Phase 1: Discovery.** List every repository that feeds the public docs, and name an owning Working Group for each section. Led by the TOC with input from all Working Groups.
+- **Phase 2: Initial implementation.** Build a site with a representative subset of the docs, and validate the tool, search, deployment and redirects. Results are presented to the TOC and the Docs WG.
+- **Phase 3: Full migration.** One central migration team converts the remaining content using shared conventions, and the owning Working Groups review their sections. The existing repositories remain the source of truth until cutover.
+- **Phase 4: Cutover.** The new site goes live at `docs.cloudfoundry.org` once all affected Working Groups confirm that their content is migrated. The old build system is archived, and the old hosting is shut down after a stabilization period.
 
-Before migration implementation begins:
-
-- **Identify all doc sources:** Produce a definitive list of all repositories feeding the public CF docs and the WG responsible for each. This defines the migration scope and the per-area ownership mapping. Led by the TOC with input from all WGs.
-- **Clarify ownership:** Each section MUST have a named WG owner before migration.
-- **Onboard maintainers:** Plan a familiarization period with the new toolchain for current docs maintainers before cutover.
-
-#### Phase 2: Initial Implementation
-
-This phase establishes the initial documentation site as the foundation for the full migration. It SHOULD set up Docusaurus with a representative subset of CF docs, establish local dev, search, and GitHub Pages deployment, validate the domain redirect strategy, and gather feedback from at least three active contributors. The existing [RFC-review PoCs](#proof-of-concept-for-rfc-review) MAY inform this work, but do not replace it. Implementation results SHOULD be presented in a TOC / Docs WG meeting.
-
-Docusaurus is the recommended engine. If initial implementation surfaces a requirement Docusaurus cannot meet, the implementation team MAY evaluate and propose an alternative, documenting the reason for the TOC / Docs WG to decide.
-
-#### Phase 3: Full Migration
-
-Building on the initial implementation and findings from Phase 2, all remaining content SHOULD be migrated to Markdown by **one central migration team** for consistency. A migration script MAY be developed and AI tooling MAY be used for bulk conversion, as long as cross-repository links are preserved. Every section receives a manual review pass by the owning WG. A full migration timeline MUST be published and agreed by all affected WGs before this phase begins.
-
-#### Phase 3a: Parallel Operation
-
-During parallel operation, existing repositories remain the source of truth until cutover. The Docs WG defines synchronization, review, and conflict handling to ensure no changes are lost. Cutover follows confirmation from all affected WGs that their content is fully migrated.
-
-#### Phase 4: Cutover and Decommission
-
-- The new site goes live at `docs.cloudfoundry.org`.
-- The old build system is archived (not deleted) for historical reference.
-- The old hosting infrastructure is decommissioned after a defined stabilization window (suggested: 90 days).
-
-### Suggested Timeline
-
-- **Phase 1 (Discovery):** December 2026 – January 2027 — repository inventory and ownership mapping published
-- **Phase 2 (Initial Implementation):** February – March 2027 — working Docusaurus site with representative content, deployed to GitHub Pages
-- **Phase 3 (Full Migration):** Q2 2027 — all content migrated, ownership mapping in place, CI pipeline live
-- **Phase 3a (Parallel Operation):** Q2–Q3 2027 — synchronization running, WGs reviewing migrated content
-- **Phase 4 (Cutover):** Q3 2027 — `docs.cloudfoundry.org` DNS switched, old infrastructure decommissioned
+The Docs WG publishes a detailed plan and timeline after this RFC is accepted. All affected Working Groups MUST agree to the timeline before Phase 3 begins.
 
 ## Proof of Concept for RFC Review
 
@@ -149,19 +107,9 @@ The following small, exploratory proofs of concept were created to make this RFC
 - **Docusaurus PoC** (@johha, @ZPascal) — [johha/cf-docs-new](https://github.com/johha/cf-docs-new), live at <https://johha.github.io/cf-docs-new/>. It automatically migrates all 41 files of `docs-cloudfoundry-concepts` from the legacy ERB/book pipeline to Docusaurus 3, regenerating the sidebar, variables, and MDX output from source with a single `npm run gen:all`. It shows the full set of benefits in one place: Markdown/MDX authoring, variables, full-text search, SEO-ready output, and a one-command local preview.
 - **Repository-layout comparison** (@norman-abramovitz) — [norman-abramovitz/cf-docs-rfc-proposal](https://github.com/norman-abramovitz/cf-docs-rfc-proposal) builds representative content in both single-repository and separate-repository layouts and confirms that published URLs and links are identical regardless of layout.
 
-## Impact and Consequences
+## Risks
 
-### Positive
-
-- **Lower contribution barrier:** Any developer familiar with Markdown and GitHub can contribute documentation without learning a proprietary toolchain.
-- **Re-enabled search:** Full-text search improves discoverability for users and reduces support load.
-- **Cost reduction:** GitHub Pages hosting eliminates ongoing infrastructure costs.
-- **Community ownership:** Documentation deployment is run transparently by the Docs WG without depending on CFF staff.
-- **AI and SEO readiness:** Modern static site output is well-suited for search engine indexing and AI developer tools.
-
-### Negative / Risks
-
-- **Migration effort:** Converting ERB/HTML to Markdown at scale requires significant up-front work from Working Groups. If stakeholder bandwidth is insufficient, the migration may stall.
+- **Migration effort:** Converting ERB/HTML to Markdown at scale requires significant up-front work. Shared conversion conventions and scripts reduce it, and a central migration team does the conversion. If a Working Group is short on time, the Docs WG can do the work for its sections, but we are hopeful that each Working Group will have time to make adjustments and approve.
 - **Link rot:** If redirect handling is incomplete, existing documentation links in blog posts, books, and third-party sites will break.
 - **JavaScript dependency:** Docusaurus requires Node.js. Contributors who work without a JavaScript toolchain will need to install it; a Docker-based development option SHOULD be provided as an alternative.
 - **Review bottleneck:** More contributor access may increase PR volume. Notifications mitigate but do not eliminate this.
