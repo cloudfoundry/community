@@ -4,7 +4,7 @@
 - Start Date: 2026-12-16
 - Author(s): @ramonskie
 - Status: Draft
-- RFC Pull Request: (fill in with PR link after you submit it)
+- RFC Pull Request: [community#1732](https://github.com/cloudfoundry/community/pull/1732)
 
 
 ## Summary
