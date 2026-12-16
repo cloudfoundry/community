@@ -40,6 +40,10 @@ execution_leads:
 technical_leads:
 - name: Amelia Downs
   github: ameowlia
+- name: Geoff Franks
+  github: geofffranks
+- name: Daria Anton
+  github: Dariquest
 bots:
 - name: CI Bot
   github: tas-runtime-bot
