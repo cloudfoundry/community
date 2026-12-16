@@ -775,6 +775,11 @@ orgs:
         default_branch: main
         has_projects: true
         archived: true
+      cf-samples:
+        default_branch: main
+        description: Cloud Foundry samples, starting with sample applications for the buildpacks
+        has_projects: false
+        has_wiki: false
       cf-slackin:
         has_projects: true
         private: true

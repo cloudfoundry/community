@@ -85,6 +85,7 @@ areas:
   - name: Arsalan Khan
     github: asalan316
   repositories:
+  - cloudfoundry/cf-samples
   - cloudfoundry/cf4devs
   - cloudfoundry/edx
   - cloudfoundry/fake-mysql-broker
