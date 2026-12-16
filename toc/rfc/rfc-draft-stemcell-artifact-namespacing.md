@@ -13,7 +13,7 @@ Introduce one consistent OS-line namespace for BOSH stemcell artifacts across th
 
 The proposal keeps the existing bosh.io discovery contract (`published/<line>/<version>/*.meta4`) and public stemcell filenames intact, while adding the release line as the first path segment in artifact buckets. Variants such as FIPS and rosetta are handled explicitly, and ARM64 gets a defined namespace rule so it is not left as an ad hoc `dev-arm64/` tree.
 
-The migration is additive and backward compatible: existing published objects and their URLs remain available, and new releases use the namespaced paths.
+The migration is additive and backward compatible: existing published objects are left in place at their legacy paths and remain available subject to the existing retention policy, while new releases use the namespaced paths.
 
 ## Problem
 
@@ -21,7 +21,7 @@ Stemcell metadata and artifacts currently use three different namespacing scheme
 
 | Artifact | Index repository | GCS bucket |
 |---|---|---|
-| Heavy dev | `dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-arch].meta4` | — |
+| Heavy dev | `dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-agent][-arch].meta4` | — |
 | Heavy candidate | `candidate/<line>/<version>/stemcells.meta4` | `bosh-core-stemcells-candidate/<iaas>/<filename>` |
 | Heavy published | `published/<line>/<version>/stemcells.meta4` | `bosh-core-stemcells/<version>/<filename>` |
 | FIPS | `dev\|candidate\|published/ubuntu-jammy-fips/...` | separate `bosh-core-stemcells[-candidate]-fips` buckets, `<iaas>/<filename>` and `<version>/<filename>` |
@@ -32,7 +32,7 @@ Stemcell metadata and artifacts currently use three different namespacing scheme
 In short:
 
 - **Index repositories are line-first.** They have been separated by OS line since metalink publishing was introduced in 2017 (`a6ebce2dc`, `d45ff04d9`).
-- **Published heavy buckets are version-first.** By March 2019 published meta4 URLs used `bosh-core-stemcells/<version>/<filename>` (for example `d088fce49e`), and the 2021 migration to GCS preserved that layout (`e3b413a92`).
+- **Published heavy buckets are version-first.** By March 2019 published meta4 URLs used `bosh-core-stemcells/<version>/<filename>` (for example `0b61b0669d` in `bosh-io-stemcells-core-index`, 2019-03-06), and the 2021 migration to GCS preserved that layout (`e3b413a92`).
 - **Heavy candidate buckets are IaaS-first** and contain neither a line nor a version directory: `bosh-core-stemcells-candidate/<iaas>/<filename>`.
 - **Light buckets are version-first** and rely on filenames for OS distinction.
 - **Exceptions were added when features needed them**, rather than from a single namespace rule:
@@ -60,6 +60,7 @@ This RFC defines a scheme that avoids both outcomes.
 
 - **Release line** (or simply **line**): the versioned stemcell release train. Examples: `ubuntu-jammy`, `ubuntu-noble`, `ubuntu-resolute`.
 - **Canonical line key**: the directory name of the line in the index repository. Existing published line names MUST NOT be renamed.
+- **OS line**: the OS release line without a publication-boundary suffix, for example `ubuntu-jammy` for both `ubuntu-jammy` and `ubuntu-jammy-fips`.
 - **Variant**: an attribute of a stemcell within a line, such as `rosetta`. A variant that shares the same bucket, version, and publication train as the plain stemcell MUST remain inside the line and be distinguished by filename/metadata.
 - **Separate publication boundary**: an artifact that has its own bucket, access controls, or independent release/versioning chain. FIPS is the existing example. Only a separate publication boundary MAY use a distinct line key.
 
@@ -69,7 +70,7 @@ The index layout MUST remain line-first and MUST keep exactly two directory leve
 
 ```text
 # Heavy (bosh-io-stemcells-core-index)
-dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-arch].meta4
+dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-agent][-arch].meta4
 candidate/<line>/<version>/stemcells.meta4
 published/<line>/<version>/stemcells.meta4
 
@@ -88,20 +89,20 @@ Rules:
 
 ### Bucket object layout
 
-The canonical line key becomes the first path segment in every stemcell artifact bucket. Subordinate path segments keep their current purpose so the change is minimal and understandable:
+The canonical line key (or the FIPS `<os-line>` exception below) becomes the first path segment in every stemcell artifact bucket. Subordinate path segments keep their current purpose so the change is minimal and understandable:
 
 | Artifact | Target bucket layout |
 |---|---|
 | Heavy candidate | `bosh-core-stemcells-candidate/<line>/<iaas>/<filename>` |
 | Heavy published | `bosh-core-stemcells/<line>/<version>/<filename>` |
-| FIPS heavy candidate | `bosh-core-stemcells-candidate-fips/<line>/<iaas>/<filename>` |
-| FIPS heavy published | `bosh-core-stemcells-fips/<line>/<version>/<filename>` |
+| FIPS heavy candidate | `bosh-core-stemcells-candidate-fips/<os-line>/<iaas>/<filename>` |
+| FIPS heavy published | `bosh-core-stemcells-fips/<os-line>/<version>/<filename>` |
 | Light candidate | `bosh-<provider>-light-stemcells-candidate/<line>/<version>/<filename>` |
 | Light published | `bosh-<provider>-light-stemcells/<line>/<version>/<filename>` |
 
-For FIPS, `<line>` is the same canonical key used in the index, currently `ubuntu-jammy-fips`. Keeping the key identical across index and buckets makes the mapping mechanical and auditable.
+For FIPS, `<os-line>` is the OS line without the FIPS suffix, currently `ubuntu-jammy`. The dedicated FIPS bucket name already encodes the separate publication boundary, so repeating `-fips` in the bucket prefix is unnecessary. The FIPS index line key remains `ubuntu-jammy-fips` (see Index repository layout).
 
-The first path segment MUST be the canonical line key. Buckets MAY retain additional existing prefixes after `<line>` where they are operationally useful (for example `<iaas>` in the heavy candidate bucket).
+The first path segment MUST be the canonical line key, except in the dedicated FIPS buckets where it MUST be `<os-line>` as above. Buckets MAY retain additional existing prefixes after the line segment where they are operationally useful (for example `<iaas>` in the heavy candidate bucket).
 
 ### Filenames and stemcell identity
 
@@ -119,7 +120,7 @@ ARM64 MUST be given one explicit, consistent rule instead of the current separat
 - If ARM64 shares the amd64 release/version train, represent architecture as an attribute within the canonical line:
   - index: `dev/<line>/...-arm64.meta4` and `published/<line>/<version>/stemcells.meta4`
   - bucket: `<line>/<version>/<filename>-arm64.tgz`
-  - candidate aggregation MUST filter by architecture so ARM64 artifacts are not promoted into an amd64-only candidate release by accident.
+  - candidate aggregation and publication MUST be architecture-aware. Filtering an unrelated ARM64 build out of the amd64 candidate is not sufficient by itself: the pipeline MUST also have an explicit path to include a matching ARM64 build in publication (for example a separate ARM64 aggregation/publication job, or matching-version architecture selection), and MUST record the `-arm64` download URL in the published meta4.
 - If ARM64 maintains an independent release/version/promotion train, make it an independent canonical line and use the same key everywhere:
   - index: `dev/<line>-arm64/...`, `candidate/<line>-arm64/...`, `published/<line>-arm64/...`
   - bucket: `<line>-arm64/...`
@@ -144,7 +145,7 @@ The migration is staged and additive.
 ### Phase 1: candidate and dev paths (low risk)
 
 1. Update build tasks to emit and upload to `<line>`-prefixed candidate paths and meta4 URLs.
-2. Update publisher copy keys to read from the new candidate paths.
+2. Update publisher copy logic to use separate source and destination keys. `publish.sh` currently copies `FROM/$file` to `TO/$file`; the new layout requires reading `<line>/<iaas>/<filename>` from the candidate bucket and writing `<line>/<version>/<filename>` to the published bucket.
 3. Keep existing candidate objects in place; they can be cleaned up under normal retention.
 4. Update any index resource filters or cleanup jobs that assume old paths.
 
@@ -154,8 +155,8 @@ The migration is staged and additive.
 
 1. Publish new versions to `<line>/<version>/<filename>` and record those URLs in the new published meta4.
 2. Keep all existing published objects at their legacy `<version>/<filename>` paths.
-3. Do **not** rewrite historical published meta4 files or delete legacy objects. Historical index commits, documentation, CI pins, and direct download links continue to resolve.
-4. Over time, legacy objects age out under the normal retention policy (see RFC-0010, Stemcell Cleanup). There is no flag day.
+3. Do **not** rewrite historical published meta4 files or proactively delete legacy objects. Historical index commits, documentation, CI pins, and direct download links remain valid as long as their legacy objects exist under the existing retention policy; the Problem section already notes that some historical index entries have aged out.
+4. Existing legacy objects are not moved; they age out under the normal three-year retention policy (see RFC-0010, Stemcell Cleanup). There is no flag day.
 
 If the community later wants existing versions moved to the new layout, that MUST be an opt-in copy with a compatibility alias/retained original; a destructive move is not part of this RFC.
 
@@ -170,7 +171,7 @@ If the community later wants existing versions moved to the new layout, that MUS
 | Change | Impact | Mitigation |
 |---|---|---|
 | Candidate bucket path `<iaas>/...` → `<line>/<iaas>/...` | Internal pipeline and any direct candidate consumers | Update tasks/filters; old candidates grandfathered |
-| Published bucket path `<version>/...` → `<line>/<version>/...` for new releases | New artifacts get new URLs; direct URL consumers of new versions must use published meta4 | New versions only; old URLs remain valid indefinitely |
+| Published bucket path `<version>/...` → `<line>/<version>/...` for new releases | New artifacts get new URLs; direct URL consumers of new versions must use published meta4 | New versions only; legacy URLs are not rewritten or deleted by this RFC and remain valid until objects age out under RFC-0010 retention |
 | Moving/deleting existing published objects | Breaking for historical/direct URLs and old index commits | Do not do it; keep legacy objects |
 | Adding a level under `published` | Breaks bosh.io discovery | Forbidden by this RFC |
 | Changing filenames | Breaks bosh.io identity/API names | Out of scope; filenames unchanged |
@@ -209,16 +210,15 @@ Rejected for variants; allowed for FIPS and, if independently released, ARM64.
 ## Open Questions
 
 1. Does ARM64 share the amd64 release/version train, or will it have an independent release train? The answer chooses between the two ARM64 options in the Proposal.
-2. Should FIPS inside its dedicated bucket use `<line>` as `ubuntu-jammy-fips` (literal index key) or `ubuntu-jammy` (relying on the bucket name for the FIPS distinction)? This RFC recommends matching the index key, `ubuntu-jammy-fips`.
-3. How long should legacy published objects be retained after new versions move to line-first paths? This can follow RFC-0010's three-year retention unless a different window is agreed.
+2. Should legacy published objects continue aging out under RFC-0010's existing three-year retention after new versions move to line-first paths, or is a one-time retention extension needed?
 
 ## References
 
 - bosh-io-web discovery contract: `stemcell/stemsrepo/s3_stemcells_repository.go` (`published/*/*/*.meta4`) and `stemcell/stemsrepo/s3_stemcell.go` (filename parsing), commit `6b69a78`.
 - bosh.io publishing documentation: `docs/publishing-stemcells.md` in `cloudfoundry/bosh-io-web`.
-- Historical namespacing changes in `cloudfoundry/bosh-linux-stemcell-builder`:
+- Historical namespacing changes and evidence:
   - `a6ebce2dc`, `d45ff04d9`: metalink index and OS-line directories introduced (2017).
-  - `0a644a8a1`, `d088fce49e`: candidate/publish split and version-first published URLs (2019).
+  - `0a644a8a1`: candidate/publish split (2019); `0b61b0669d` (in `cloudfoundry/bosh-io-stemcells-core-index`): version-first published URLs (2019-03-06).
   - `a9074d1de`: per-OS publishing pipelines (2021).
   - `e3b413a92`: GCS publisher migration preserving version-first paths (2021).
   - `adbf1f9d5`: separate FIPS buckets and line (2023).
