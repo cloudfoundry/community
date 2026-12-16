@@ -73,9 +73,9 @@ areas:
     github: anita-flegg
   - name: Katharina Przybill
     github: kathap
-  reviewers:
   - name: Benjamin Guttmann
     github: benjaminguttmann-avtq
+  reviewers:
   - name: Maurice Brinkmann
     github: mauricebrinkmann
   - name: Andreas Koppenhöfer
