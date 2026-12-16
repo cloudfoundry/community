@@ -1,0 +1,228 @@
+# Meta
+[meta]: #meta
+- Name: Stemcell Artifact and Index Namespacing
+- Start Date: 2026-12-16
+- Author(s): @ramonskie
+- Status: Draft
+- RFC Pull Request: (fill in with PR link after you submit it)
+
+
+## Summary
+
+Introduce one consistent OS-line namespace for BOSH stemcell artifacts across the stemcell index repositories and their GCS buckets.
+
+The proposal keeps the existing bosh.io discovery contract (`published/<line>/<version>/*.meta4`) and public stemcell filenames intact, while adding the release line as the first path segment in artifact buckets. Variants such as FIPS and rosetta are handled explicitly, and ARM64 gets a defined namespace rule so it is not left as an ad hoc `dev-arm64/` tree.
+
+The migration is additive and backward compatible: existing published objects and their URLs remain available, and new releases use the namespaced paths.
+
+## Problem
+
+Stemcell metadata and artifacts currently use three different namespacing schemes:
+
+| Artifact | Index repository | GCS bucket |
+|---|---|---|
+| Heavy dev | `dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-arch].meta4` | — |
+| Heavy candidate | `candidate/<line>/<version>/stemcells.meta4` | `bosh-core-stemcells-candidate/<iaas>/<filename>` |
+| Heavy published | `published/<line>/<version>/stemcells.meta4` | `bosh-core-stemcells/<version>/<filename>` |
+| FIPS | `dev\|candidate\|published/ubuntu-jammy-fips/...` | separate `bosh-core-stemcells[-candidate]-fips` buckets, `<iaas>/<filename>` and `<version>/<filename>` |
+| Rosetta | shared `ubuntu-resolute` line; old `ubuntu-resolute-rosetta` entries remain | shared resolute buckets; `-rosetta` only in filename |
+| Light (CPI index) | `candidate-<provider>-light/<line>/v<version>.meta4`; `published/<line>/<version>/stemcells.<provider>.meta4` | `bosh-<provider>-light-stemcells-candidate/<version>/<filename>`; published same by version |
+| ARM64 | `dev-arm64/<line>/<build>/...meta4` | reuses `bosh-core-stemcells-candidate/<iaas>/<filename>`; not published yet |
+
+In short:
+
+- **Index repositories are line-first.** They have been separated by OS line since metalink publishing was introduced in 2017 (`a6ebce2dc`, `d45ff04d9`).
+- **Published heavy buckets are version-first.** By March 2019 published meta4 URLs used `bosh-core-stemcells/<version>/<filename>` (for example `d088fce49e`), and the 2021 migration to GCS preserved that layout (`e3b413a92`).
+- **Heavy candidate buckets are IaaS-first** and contain neither a line nor a version directory: `bosh-core-stemcells-candidate/<iaas>/<filename>`.
+- **Light buckets are version-first** and rely on filenames for OS distinction.
+- **Exceptions were added when features needed them**, rather than from a single namespace rule:
+  - FIPS added separate private buckets and a separate index line `ubuntu-jammy-fips` (`adbf1f9d5`, 2023).
+  - Rosetta was initially modeled as a fake OS line `ubuntu-resolute-rosetta`; this was later corrected so rosetta shares the `ubuntu-resolute` index directory and release train (`46f271bc0`, `7e5373723`, `621933cfa`, 2026).
+  - ARM64 added a sibling `dev-arm64/<line>/` tree to prevent amd64 candidate promotion from pulling in arm64 builds (`58ba40090`, 2026), while still sharing the plain candidate bucket.
+
+This divergence creates several practical problems:
+
+1. **No single namespace key.** Tooling, cleanup jobs, and operators must remember a different path rule for each repository and bucket.
+2. **Cross-line collision and cleanup risk.** Bucket prefixes cannot be scoped or lifecycle-managed by release line; a shared `<version>/` or `<iaas>/` prefix relies entirely on filenames for uniqueness.
+3. **Feature-specific ad hoc layouts.** Rosetta, FIPS, and ARM64 each introduced their own conventions. Some stale `ubuntu-resolute-rosetta` entries and historical 404 artifacts remain in the index.
+4. **Hard bosh.io constraints.** bosh.io discovers stemcells by globbing exactly `published/*/*/*.meta4` from configured index repositories (`stemcell/stemsrepo/s3_stemcells_repository.go`). It never scans the GCS buckets; it downloads from the URL recorded in each meta4 file.
+
+A naive "make everything line-first" change could therefore either:
+
+- add a directory level under `published` and make bosh.io silently stop seeing stemcells, or
+- move existing public objects and break historical and direct GCS URLs.
+
+This RFC defines a scheme that avoids both outcomes.
+
+## Proposal
+
+### Definitions
+
+- **Release line** (or simply **line**): the versioned stemcell release train. Examples: `ubuntu-jammy`, `ubuntu-noble`, `ubuntu-resolute`.
+- **Canonical line key**: the directory name of the line in the index repository. Existing published line names MUST NOT be renamed.
+- **Variant**: an attribute of a stemcell within a line, such as `rosetta`. A variant that shares the same bucket, version, and publication train as the plain stemcell MUST remain inside the line and be distinguished by filename/metadata.
+- **Separate publication boundary**: an artifact that has its own bucket, access controls, or independent release/versioning chain. FIPS is the existing example. Only a separate publication boundary MAY use a distinct line key.
+
+### Index repository layout
+
+The index layout MUST remain line-first and MUST keep exactly two directory levels between `published` and the meta4 file so bosh.io continues to discover it:
+
+```text
+# Heavy (bosh-io-stemcells-core-index)
+dev/<line>/<build>/<iaas>-<hypervisor>[-variant][-arch].meta4
+candidate/<line>/<version>/stemcells.meta4
+published/<line>/<version>/stemcells.meta4
+
+# Light (bosh-io-stemcells-cpi-index)
+candidate-<provider>-light/<line>/v<version>.meta4
+published/<line>/<version>/stemcells.<provider>.meta4
+```
+
+Rules:
+
+1. **Existing published line directories MUST NOT be renamed.** For example, `published/ubuntu-jammy/...` stays `published/ubuntu-jammy/...`.
+2. **No new directory level under `published`.** `published/heavy/<line>/<version>/...`, `published/<line>/<arch>/<version>/...`, and similar layouts are forbidden because they violate the bosh.io glob.
+3. **Variants do not get their own line.** Rosetta and future non-FIPS variants MUST stay inside the canonical line directory, for example `dev/ubuntu-resolute/...` with `-rosetta` in the meta4 filename.
+4. **FIPS keeps its separate line and buckets.** Because FIPS has a separate private/controlled bucket and publication chain, `ubuntu-jammy-fips` is a legitimate canonical line key.
+5. **Stale special-case directories MUST be retired.** New rosetta builds MUST NOT write to `ubuntu-resolute-rosetta`; remaining stale entries should be cleaned up under the retention policy.
+
+### Bucket object layout
+
+The canonical line key becomes the first path segment in every stemcell artifact bucket. Subordinate path segments keep their current purpose so the change is minimal and understandable:
+
+| Artifact | Target bucket layout |
+|---|---|
+| Heavy candidate | `bosh-core-stemcells-candidate/<line>/<iaas>/<filename>` |
+| Heavy published | `bosh-core-stemcells/<line>/<version>/<filename>` |
+| FIPS heavy candidate | `bosh-core-stemcells-candidate-fips/<line>/<iaas>/<filename>` |
+| FIPS heavy published | `bosh-core-stemcells-fips/<line>/<version>/<filename>` |
+| Light candidate | `bosh-<provider>-light-stemcells-candidate/<line>/<version>/<filename>` |
+| Light published | `bosh-<provider>-light-stemcells/<line>/<version>/<filename>` |
+
+For FIPS, `<line>` is the same canonical key used in the index, currently `ubuntu-jammy-fips`. Keeping the key identical across index and buckets makes the mapping mechanical and auditable.
+
+The first path segment MUST be the canonical line key. Buckets MAY retain additional existing prefixes after `<line>` where they are operationally useful (for example `<iaas>` in the heavy candidate bucket).
+
+### Filenames and stemcell identity
+
+This RFC does **not** change public stemcell filenames or bosh.io stemcell names.
+
+- Version, IaaS, hypervisor, OS line, variant, agent suffix, and architecture remain encoded in the filename as they are today.
+- bosh.io parses stemcell identity from the meta4 `file.Name`, not from the bucket path. Changing filenames would change API names and listings and is out of scope.
+- `rosetta` remains a filename variant (`-rosetta`), not a separate line or bucket namespace.
+- FIPS remains a filename variant (`-fips`) within the separate FIPS line/buckets.
+
+### ARM64
+
+ARM64 MUST be given one explicit, consistent rule instead of the current separate `dev-arm64/` dimension with no matching published namespace.
+
+- If ARM64 shares the amd64 release/version train, represent architecture as an attribute within the canonical line:
+  - index: `dev/<line>/...-arm64.meta4` and `published/<line>/<version>/stemcells.meta4`
+  - bucket: `<line>/<version>/<filename>-arm64.tgz`
+  - candidate aggregation MUST filter by architecture so ARM64 artifacts are not promoted into an amd64-only candidate release by accident.
+- If ARM64 maintains an independent release/version/promotion train, make it an independent canonical line and use the same key everywhere:
+  - index: `dev/<line>-arm64/...`, `candidate/<line>-arm64/...`, `published/<line>-arm64/...`
+  - bucket: `<line>-arm64/...`
+  - do not keep a sibling `dev-arm64/<line>/` tree.
+
+Before any ARM64 stemcell is published to bosh.io, bosh.io MUST be updated to parse and expose the architecture suffix. As of bosh-io-web commit `6b69a78` (2026-12-08), the filename regex supports `-fips` and `-rosetta` but not `-arm64`; arm64 artifacts published today would be ignored.
+
+### bosh.io compatibility
+
+This proposal is compatible with bosh.io because:
+
+1. `published/*/*/*.meta4` still matches exactly one `published/<line>/<version>/stemcells.meta4` (or provider-specific `stemcells.<provider>.meta4`).
+2. bosh.io reads the download URL and filename from the meta4 file. It does not derive a URL from the bucket path.
+3. Filename-based identity and distro/variant parsing remain unchanged.
+
+No bosh.io change is required to move bucket paths, as long as published meta4 files point at the new URLs and those objects are publicly readable. A bosh.io change is required before first ARM64 publication, and only if a new public line name requires UI/distro support.
+
+## Migration and Backward Compatibility
+
+The migration is staged and additive.
+
+### Phase 1: candidate and dev paths (low risk)
+
+1. Update build tasks to emit and upload to `<line>`-prefixed candidate paths and meta4 URLs.
+2. Update publisher copy keys to read from the new candidate paths.
+3. Keep existing candidate objects in place; they can be cleaned up under normal retention.
+4. Update any index resource filters or cleanup jobs that assume old paths.
+
+`dev` and `candidate` are not consumed by bosh.io, so this phase has no direct bosh.io impact.
+
+### Phase 2: new published releases
+
+1. Publish new versions to `<line>/<version>/<filename>` and record those URLs in the new published meta4.
+2. Keep all existing published objects at their legacy `<version>/<filename>` paths.
+3. Do **not** rewrite historical published meta4 files or delete legacy objects. Historical index commits, documentation, CI pins, and direct download links continue to resolve.
+4. Over time, legacy objects age out under the normal retention policy (see RFC-0010, Stemcell Cleanup). There is no flag day.
+
+If the community later wants existing versions moved to the new layout, that MUST be an opt-in copy with a compatibility alias/retained original; a destructive move is not part of this RFC.
+
+### Phase 3: special cases and cleanup
+
+1. Stop writing to `ubuntu-resolute-rosetta`; retain or retire existing entries explicitly.
+2. Define lifecycle/retention rules for `dev`, `candidate`, and `published` prefixes by line so stale meta4 entries and 404 artifacts do not accumulate.
+3. Before publishing ARM64, complete the bosh.io parser/API update and adopt the chosen ARM64 line/attribute rule consistently across index and buckets.
+
+### Breaking-change assessment
+
+| Change | Impact | Mitigation |
+|---|---|---|
+| Candidate bucket path `<iaas>/...` → `<line>/<iaas>/...` | Internal pipeline and any direct candidate consumers | Update tasks/filters; old candidates grandfathered |
+| Published bucket path `<version>/...` → `<line>/<version>/...` for new releases | New artifacts get new URLs; direct URL consumers of new versions must use published meta4 | New versions only; old URLs remain valid indefinitely |
+| Moving/deleting existing published objects | Breaking for historical/direct URLs and old index commits | Do not do it; keep legacy objects |
+| Adding a level under `published` | Breaks bosh.io discovery | Forbidden by this RFC |
+| Changing filenames | Breaks bosh.io identity/API names | Out of scope; filenames unchanged |
+| ARM64 publication before bosh.io support | bosh.io ignores the artifacts | Coordinate bosh.io parser update first |
+| FIPS bucket/line path change | Private/controlled consumers and hidden bosh.io entries | Keep FIPS buckets; apply line-first layout for new objects without deleting old |
+
+## Alternatives Considered
+
+### Option A: Keep buckets unchanged and only standardize the index
+
+Leave published buckets at `<version>/<filename>` and candidate buckets at `<iaas>/<filename>`, and only fix index anomalies such as `ubuntu-resolute-rosetta` and `dev-arm64`.
+
+- Pros: no bucket migration at all; least work; zero new URL surface.
+- Cons: retains two different namespace models; cannot scope cleanup/lifecycle per line; cross-line prefixes remain shared; future special cases will keep improvising.
+
+This is the acceptable fallback if any change to published bucket paths is unacceptable, but it does not fully solve the problem.
+
+### Option B: Move all existing published objects and rewrite published meta4 files
+
+Re-key every published object to `<line>/<version>/<filename>` and rewrite current index meta4 files to point at the new paths.
+
+- Pros: immediately uniform bucket layout.
+- Cons: breaks historical index commits and all external direct URLs; risks partial/mismatched migration; requires cleanup or aliases to avoid 404s; high operational risk for no bosh.io benefit.
+
+Not recommended.
+
+### Option C: Model variants and architecture as top-level lines
+
+Use `ubuntu-resolute-rosetta`, `ubuntu-jammy-fips`, `ubuntu-noble-arm64` as line directories for every attribute.
+
+- Pros: simple fixed-depth paths.
+- Cons: variants like rosetta are not independent OS releases and should share the line's release/version/promotion constraints; splitting them caused the original rosetta problem (separate unconstrained publication chain). Only attributes with a genuinely separate publication boundary should become distinct line keys.
+
+Rejected for variants; allowed for FIPS and, if independently released, ARM64.
+
+## Open Questions
+
+1. Does ARM64 share the amd64 release/version train, or will it have an independent release train? The answer chooses between the two ARM64 options in the Proposal.
+2. Should FIPS inside its dedicated bucket use `<line>` as `ubuntu-jammy-fips` (literal index key) or `ubuntu-jammy` (relying on the bucket name for the FIPS distinction)? This RFC recommends matching the index key, `ubuntu-jammy-fips`.
+3. How long should legacy published objects be retained after new versions move to line-first paths? This can follow RFC-0010's three-year retention unless a different window is agreed.
+
+## References
+
+- bosh-io-web discovery contract: `stemcell/stemsrepo/s3_stemcells_repository.go` (`published/*/*/*.meta4`) and `stemcell/stemsrepo/s3_stemcell.go` (filename parsing), commit `6b69a78`.
+- bosh.io publishing documentation: `docs/publishing-stemcells.md` in `cloudfoundry/bosh-io-web`.
+- Historical namespacing changes in `cloudfoundry/bosh-linux-stemcell-builder`:
+  - `a6ebce2dc`, `d45ff04d9`: metalink index and OS-line directories introduced (2017).
+  - `0a644a8a1`, `d088fce49e`: candidate/publish split and version-first published URLs (2019).
+  - `a9074d1de`: per-OS publishing pipelines (2021).
+  - `e3b413a92`: GCS publisher migration preserving version-first paths (2021).
+  - `adbf1f9d5`: separate FIPS buckets and line (2023).
+  - `46f271bc0`, `7e5373723`, `621933cfa`: rosetta introduced as separate line, then moved into shared resolute line as a variant (2026).
+  - `58ba40090`: ARM64 support, `dev-arm64/` index tree, and `-arm64` filename suffix (2026).
+- RFC-0010: Stemcell Cleanup.
+- RFC-0023: CF components support FIPS certified stemcells.
