@@ -45,11 +45,11 @@ This divergence creates several practical problems:
 1. **No single namespace key.** Tooling, cleanup jobs, and operators must remember a different path rule for each repository and bucket.
 2. **Cross-line collision and cleanup risk.** Bucket prefixes cannot be scoped or lifecycle-managed by release line; a shared `<version>/` or `<iaas>/` prefix relies entirely on filenames for uniqueness.
 3. **Feature-specific ad hoc layouts.** Rosetta, FIPS, and ARM64 each introduced their own conventions. Some stale `ubuntu-resolute-rosetta` entries and historical 404 artifacts remain in the index.
-4. **Hard bosh.io constraints.** bosh.io discovers stemcells by globbing exactly `published/*/*/*.meta4` from configured index repositories (`stemcell/stemsrepo/s3_stemcells_repository.go`). It never scans the GCS buckets; it downloads from the URL recorded in each meta4 file.
+4. **Current bosh.io discovery contract.** bosh.io currently discovers stemcells by globbing `published/*/*/*.meta4` from configured index repositories (`stemcell/stemsrepo/s3_stemcells_repository.go`). It never scans the GCS buckets; it downloads from the URL recorded in each meta4 file. Because the community operates bosh.io, this discovery contract could be relaxed if a future namespace layout needs it, but doing so requires a coordinated bosh.io update and is not necessary for the bucket namespacing proposed here.
 
 A naive "make everything line-first" change could therefore either:
 
-- add a directory level under `published` and make bosh.io silently stop seeing stemcells, or
+- add a directory level under `published` and make bosh.io silently stop seeing stemcells until its discovery is updated, or
 - move existing public objects and break historical and direct GCS URLs.
 
 This RFC defines a scheme that avoids both outcomes.
@@ -66,7 +66,7 @@ This RFC defines a scheme that avoids both outcomes.
 
 ### Index repository layout
 
-The index layout MUST remain line-first and MUST keep exactly two directory levels between `published` and the meta4 file so bosh.io continues to discover it:
+The index layout MUST remain line-first and MUST keep exactly two directory levels between `published` and the meta4 file for this proposal; this matches the current bosh.io discovery glob and lets bosh.io consume the index without changes:
 
 ```text
 # Heavy (bosh-io-stemcells-core-index)
@@ -82,7 +82,7 @@ published/<line>/<version>/stemcells.<provider>.meta4
 Rules:
 
 1. **Existing published line directories MUST NOT be renamed.** For example, `published/ubuntu-jammy/...` stays `published/ubuntu-jammy/...`.
-2. **No new directory level under `published`.** `published/heavy/<line>/<version>/...`, `published/<line>/<arch>/<version>/...`, and similar layouts are forbidden because they violate the bosh.io glob.
+2. **No new directory level under `published` in this RFC.** `published/heavy/<line>/<version>/...`, `published/<line>/<arch>/<version>/...`, and similar layouts would not match the current bosh.io glob. Supporting them would require a separate, coordinated bosh.io discovery change with backward compatibility for existing two-level paths.
 3. **Variants do not get their own line.** Rosetta and future non-FIPS variants MUST stay inside the canonical line directory, for example `dev/ubuntu-resolute/...` with `-rosetta` in the meta4 filename.
 4. **FIPS keeps its separate line and buckets.** Because FIPS has a separate private/controlled bucket and publication chain, `ubuntu-jammy-fips` is a legitimate canonical line key.
 5. **Stale special-case directories MUST be retired.** New rosetta builds MUST NOT write to `ubuntu-resolute-rosetta`; remaining stale entries should be cleaned up under the retention policy.
@@ -136,7 +136,9 @@ This proposal is compatible with bosh.io because:
 2. bosh.io reads the download URL and filename from the meta4 file. It does not derive a URL from the bucket path.
 3. Filename-based identity and distro/variant parsing remain unchanged.
 
-No bosh.io change is required to move bucket paths, as long as published meta4 files point at the new URLs and those objects are publicly readable. A bosh.io change is required before first ARM64 publication, and only if a new public line name requires UI/distro support.
+No bosh.io change is required to move bucket paths, as long as published meta4 files point at the new URLs and those objects are publicly readable. A bosh.io parser/API change is required before first ARM64 publication, and a UI/distro change is also required if a new public line name is exposed.
+
+The two-level `published/<line>/<version>/` shape is a current discovery contract, not an immutable constraint. Since the community owns bosh.io, its discovery could be extended to support additional index path dimensions, for example architecture directories or nesting variants under the OS line. That would not make the bucket namespacing in this RFC easier, because bosh.io obtains artifact URLs from meta4 files rather than bucket paths, and new stemcell attributes such as ARM64 would still require bosh.io parsing, API, and UI support. Any relaxation should therefore be a separate coordinated change that preserves backward compatibility for existing `published/*/*/*.meta4` paths.
 
 ## Migration and Backward Compatibility
 
@@ -173,7 +175,7 @@ If the community later wants existing versions moved to the new layout, that MUS
 | Candidate bucket path `<iaas>/...` → `<line>/<iaas>/...` | Internal pipeline and any direct candidate consumers | Update tasks/filters; old candidates grandfathered |
 | Published bucket path `<version>/...` → `<line>/<version>/...` for new releases | New artifacts get new URLs; direct URL consumers of new versions must use published meta4 | New versions only; legacy URLs are not rewritten or deleted by this RFC and remain valid until objects age out under RFC-0010 retention |
 | Moving/deleting existing published objects | Breaking for historical/direct URLs and old index commits | Do not do it; keep legacy objects |
-| Adding a level under `published` | Breaks bosh.io discovery | Forbidden by this RFC |
+| Adding a level under `published` | Current bosh.io discovery would ignore those entries until updated | Not part of this RFC; requires a separate coordinated bosh.io discovery change |
 | Changing filenames | Breaks bosh.io identity/API names | Out of scope; filenames unchanged |
 | ARM64 publication before bosh.io support | bosh.io ignores the artifacts | Coordinate bosh.io parser update first |
 | FIPS bucket/line path change | Private/controlled consumers and hidden bosh.io entries | Keep FIPS buckets; apply line-first layout for new objects without deleting old |
