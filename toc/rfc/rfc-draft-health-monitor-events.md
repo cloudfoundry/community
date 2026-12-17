@@ -97,7 +97,7 @@ Multiple local readers can consume the file independently. Remote consumers use 
 
 ### Event contract
 
-Each record MUST have a `schema_version`, an `emitted_at` timestamp, and an `event` object. Version 1 preserves existing event field names, values, timestamps, metric names, and units. Consumers MUST tolerate additional fields; changing existing field meanings or types requires a new schema version and a migration plan.
+Each record MUST have a `schema_version`, an `emitted_at` timestamp, a `sequence` number, a `writer_id`, and an `event` object. Version 1 preserves existing event field names, values, timestamps, metric names, and units. Consumers MUST tolerate additional fields; changing existing field meanings or types requires a new schema version and a migration plan.
 
 Every record uses the same envelope; `event.kind` identifies whether the event is an `alert` or a `heartbeat`, and the event's fields depend on its kind. Each `schema_version` is described by a [JSON Schema 2020-12][json-schema] document that is versioned with HM in the `cloudfoundry/bosh` repository and linked from bosh.io. That schema is the normative field reference. During a rolling upgrade or a rollback, one file can contain records of more than one `schema_version`, so consumers MUST dispatch on `schema_version` for each record.
 
@@ -120,6 +120,8 @@ Illustrative alert, formatted across lines for readability; the actual record oc
 {
   "schema_version": 1,
   "emitted_at": "2026-10-29T21:45:00.123456Z",
+  "sequence": 48213,
+  "writer_id": "6f1c2a9e-3b7d-4e8a-9c51-0d2f7b8e4a13",
   "event": {
     "kind": "alert",
     "id": "dd291557-a181-40bb-94ce-0e08f31a58e7",
@@ -141,7 +143,7 @@ Collectors SHOULD attach a stable Director/environment identity before combining
 
 External delivery remains best effort. HM does not wait for reader acknowledgment, keep per-consumer offsets, or provide replay. Retained files can permit collector catch-up but do not establish durable delivery across rotation, disk failure, or Director VM replacement.
 
-- The writer MUST use a bounded queue and an independent worker so event handling never waits for filesystem I/O. A full queue drops records and increments a drop counter.
+- The writer MUST use a bounded queue and an independent worker so event handling never waits for filesystem I/O. A full queue drops records.
 - Write failures MUST be contained, reported with rate-limited diagnostics and operational counters, and MUST NOT block resurrection decisions or Director event recording. Diagnostics MUST NOT enqueue an alert into a failing writer.
 - A single writer serializes records without interleaving, appends with `O_APPEND`, and after an interrupted write MUST restore a record boundary before appending. Readers discard incomplete or malformed records.
 - The bosh-agent currently rotates every `*.log` file under `/var/vcap/sys/log` with `copytruncate` ([agent rule][agent-logrotate]). Records written between the copy and the truncation are lost, and a tailing reader can miss or re-read data around the truncation. The first release ships under this rule; its release notes and the migration documentation MUST describe this loss window.
@@ -150,6 +152,8 @@ External delivery remains best effort. HM does not wait for reader acknowledgmen
 - Oversized records MUST be rejected whole with an observable error, never truncated into invalid JSON. Collector limits MUST accommodate the supported record size.
 - Queue capacity, record-size limit, retention, and rotation thresholds MUST be justified by measurements, including large deployment-health alerts, before release. Rotation MUST bound disk usage and avoid competing rotation rules. The release introducing the event log MUST ship a default retained-disk budget derived from those measurements and state it in its release notes.
 - The log exposes health information from multiple deployments. Grant read access to authorized collectors and account for file permissions, BPM mounts, and AppArmor. Alert summaries can contain error details, so diagnostic-text exposure should be reviewed when publishing the schema.
+
+HM MUST expose cumulative counters for records dropped because the queue was full, records rejected as oversized, and failed writes. It exposes them through its HTTP API alongside the existing health endpoints, and the Director metrics collector publishes them as Prometheus metrics. Each record's `sequence` is assigned when the record is offered to the queue and increases by one per record for the lifetime of the HM process; `writer_id` changes whenever HM restarts. A consumer that sees a jump in `sequence` with the same `writer_id` knows records were lost between HM and the consumer. Comparing the jump with the counters shows whether HM dropped them or they were lost during rotation or collection. A new `writer_id` marks an HM restart, not a loss.
 
 ### Independent collection
 
@@ -196,7 +200,7 @@ Rollback instructions must explain how to return to a release supporting the old
 - Compare old plugin inputs with new records for agent alerts, Director notifications, heartbeats and metrics, VM-health alerts, aggregate deployment-health alerts, and resurrection decision alerts, including attributes missing from today's JSON serializer.
 - Verify existing serialization normalizations, including string heartbeat `index` values when the input is numeric and alert `summary` falling back to `title` when the input is null.
 - Exercise all resurrection controls with a healthy writer, a failing writer, and no collector, and confirm disabled resurrection still produces health events.
-- Run with stalled or repeatedly crashing collectors, and separately inject slow or blocked event-file writes. Verify health analysis and resurrection continue, pending export work remains bounded, and queue exhaustion produces observable drops rather than waiting for consumer progress.
+- Run with stalled or repeatedly crashing collectors, and separately inject slow or blocked event-file writes. Verify health analysis and resurrection continue, pending export work remains bounded, and queue exhaustion produces observable drops, visible both as an increase in the HM drop counter and as a `sequence` gap in the event log, rather than waiting for consumer progress.
 - Verify Director alert records, `bosh events`, and Director API failure cases.
 - Exercise both `copytruncate` and rename-style rotation, including a partial record at the rotation point, a collector restarted mid-file, a collector lagging beyond retention, and a reopen racing compression.
 - Run an end-to-end test of the HM writer and the reference syslog collector on each supported stemcell line that ships logrotate 3.21 or later, with `events.log` under rename-style rotation, and show that no record within retention is lost across rotation, collector restart, and HM restart. This test is an explicit gate for removing the plugins and JSON hooks; `copytruncate` coverage does not satisfy it.
@@ -231,7 +235,7 @@ Rollback instructions must explain how to return to a release supporting the old
 
 - Existing plugins and executable hooks require migration even if they have worked unchanged for years.
 - Operators must configure and operate a collector.
-- Writing every heartbeat adds disk I/O and retained-log volume. In large foundations (thousands of instances at 60-second heartbeats), uncompressed heartbeat records can accumulate several gigabytes per day, which must be bounded by rotation and retention.
+- Writing every heartbeat adds disk I/O and retained-log volume. At 60-second heartbeats, uncompressed heartbeat records accumulate roughly 4 to 5 GB per day for every 1,000 instances, which must be bounded by rotation and retention.
 - Delivery stays best effort; losses remain possible. Consumers can add their own retention and retry.
 
 ## FAQ
