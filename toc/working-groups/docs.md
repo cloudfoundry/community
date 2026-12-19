@@ -73,9 +73,9 @@ areas:
     github: anita-flegg
   - name: Katharina Przybill
     github: kathap
-  reviewers:
   - name: Benjamin Guttmann
     github: benjaminguttmann-avtq
+  reviewers:
   - name: Maurice Brinkmann
     github: mauricebrinkmann
   - name: Andreas Koppenhöfer
@@ -85,6 +85,7 @@ areas:
   - name: Arsalan Khan
     github: asalan316
   repositories:
+  - cloudfoundry/cf-samples
   - cloudfoundry/cf4devs
   - cloudfoundry/edx
   - cloudfoundry/fake-mysql-broker
