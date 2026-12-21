@@ -288,6 +288,8 @@ areas:
     github: anujc25
   - name: Prem Kalle
     github: prkalle
+  - name: João Viegas
+    github: jcvrabo
   reviewers:
   - name: Pete Levine
     github: PeteLevineA
@@ -295,8 +297,6 @@ areas:
     github: tcdowney
   - name: Daria Anton
     github: Dariquest
-  - name: João Viegas
-    github: jcvrabo
   - name: Vui Lam
     github: vuil
   bots:
