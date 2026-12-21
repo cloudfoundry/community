@@ -78,7 +78,7 @@ The documentation initially has only version `1.0`. This RFC does not define a d
 1. **Discovery (prerequisite):** Identify all repositories feeding the public CF docs and name an owning WG for each section. Led by the Docs WG with input from all WGs.
 2. **Initial implementation:** Build a site with a representative subset of CF docs, including the most complex existing pages, with local development, search, GitHub Pages deployment, and the domain redirect strategy. Collect feedback from at least three active contributors, familiarize current docs maintainers with the toolchain, and report any gaps. Results are presented to the Docs WG. If Docusaurus cannot meet a requirement, the migration team MAY choose an alternative.
 3. **Full migration:** **One central migration team** converts all content, following documented migration conventions (see below). Existing repositories remain the source of truth until cutover; a sync job, defined by the migration team, carries over changes made there so none are lost. Each owning WG SHOULD review its migrated sections for technical correctness while the migration runs and until the cutover date (see Phase 4).
-4. **Cutover and decommission:** The Docs WG sets the cutover date and informs all Working Groups, which can review the new docs and raise objections until that date (suggested: at least 4 weeks). Objections the Docs WG cannot resolve with the Working Group concerned go to the TOC (see §3). The new site then goes live at `docs.cloudfoundry.org`. The old build system is archived (not deleted) and the old hosting is decommissioned after a stabilization window (suggested: 90 days).
+4. **Cutover and decommission:** The Docs WG sets the cutover date and informs the TOC and all Working Groups, which can review the new docs and raise objections until that date (suggested: at least 4 weeks). Objections the Docs WG cannot resolve with the Working Group concerned go to the TOC (see §3). The new site then goes live at `docs.cloudfoundry.org`. The old build system is archived (not deleted) and the old hosting is decommissioned after a stabilization window (suggested: 90 days).
 
 #### Migration Conventions
 
@@ -93,7 +93,7 @@ Constructs the conventions do not cover are listed for manual conversion.
 
 ### Suggested Timeline
 
-The Docs WG and the migration team MAY adjust the suggested timeline.
+The Docs WG and the migration team MAY adjust the suggested timeline; the Docs WG communicates changes to all Working Groups.
 
 - **Phase 1 (Discovery):** December 2026 – January 2027
 - **Phase 2 (Initial Implementation):** February – March 2027
