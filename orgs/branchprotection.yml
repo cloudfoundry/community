@@ -33,6 +33,7 @@ branch-protection:
               - "capi-verify"
               - "cf-networking-verify"
               - "cflinuxfs4-verify"
+              - "cflinuxfs5-verify"
               - "credhub-verify"
               - "diego-verify"
               - "dotnet-core-buildpack-verify"
