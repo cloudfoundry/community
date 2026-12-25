@@ -157,6 +157,35 @@ jobs:
             --github-app-private-key-path=private_key
             --config-path=branchprotection.out.yml
 
+      # Prow manages the base rules but does not support GitHub App PR bypasses.
+      - name: Mint a token to configure JuiceFS branch protection
+        id: juicefs-protection-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.GH_APP_ID }}
+          private-key: ${{ secrets.GH_PRIVATE_KEY }}
+          owner: cloudfoundry
+          repositories: juicefs-release
+          permission-administration: write
+      - name: Allow the JuiceFS release app to bypass the main branch PR requirement
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.juicefs-protection-token.outputs.token }}
+          RELEASE_APP_SLUG: cf-juicefs-release
+        run: |
+          endpoint=repos/cloudfoundry/juicefs-release/branches/main/protection/required_pull_request_reviews
+          allowances=$(gh api "$endpoint" --jq '
+            .bypass_pull_request_allowances | {
+              users: [.users[]?.login],
+              teams: [.teams[]?.slug],
+              apps: [.apps[]?.slug]
+            }')
+          if jq -e --arg app "$RELEASE_APP_SLUG" '.apps | index($app) != null' <<< "$allowances" >/dev/null; then
+            exit 0
+          fi
+          jq --arg app "$RELEASE_APP_SLUG" '{bypass_pull_request_allowances: (.apps += [$app])}' <<< "$allowances" \
+            | gh api --method PATCH "$endpoint" --input - --silent
+
   peribolos-concourse:
     needs: validate
     runs-on: ubuntu-latest
