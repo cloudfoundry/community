@@ -62,6 +62,8 @@ areas:
     github: krutten
   - name: Joris Baum
     github: jorbaum
+  - name: João Viegas
+    github: jcvrabo
   reviewers:
   - name: Tsvetelina Marinova
     github: ivanovac
