@@ -736,6 +736,32 @@ branch-protection:
             - "AWS S3 US Integration"
             - "S3 Compatible Integration"
 
+        # Docs
+        cf-samples:
+          allow_deletions: false
+          allow_force_pushes: false
+          enforce_admins: true
+          include: ["^main$", "^v[0-9]*$"]
+          protect: true
+          required_pull_request_reviews:
+            bypass_pull_request_allowances:
+              teams: ["wg-documentation-bots"]
+            dismiss_stale_reviews: true
+            require_code_owner_reviews: true
+            required_approving_review_count: 1
+          required_status_checks:
+            contexts:
+              - "EasyCLA"
+              - "Unit tests (mod)"
+              - "Unit tests (npm)"
+              - "Unit tests (spring-boot)"
+              - "Cloud Foundry (mod, cflinuxfs4)"
+              - "Cloud Foundry (mod, cflinuxfs5)"
+              - "Cloud Foundry (npm, cflinuxfs4)"
+              - "Cloud Foundry (npm, cflinuxfs5)"
+              - "Cloud Foundry (spring-boot, cflinuxfs4)"
+              - "Cloud Foundry (spring-boot, cflinuxfs5)"
+
     concourse:
       protect: true
       enforce_admins: false
